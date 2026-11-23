@@ -33,10 +33,10 @@ async function until(predicate) {
   }
 }
 
-async function start(t, continuous, configHome) {
+async function start(t, continuous, configHome, quiz = round(1)) {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'answer-board-test-'));
   const questions = path.join(directory, 'round.json');
-  await writeFile(questions, JSON.stringify(round(1)));
+  await writeFile(questions, JSON.stringify(quiz));
   const board = run(
     ['--questions', questions, ...(continuous ? ['--continuous'] : [])],
     { ...process.env, XDG_CONFIG_HOME: configHome ?? path.join(directory, 'config') },
@@ -66,6 +66,25 @@ test('single round saves answers, prints them, and exits', { timeout: 10000 }, a
   assert.match(result.output, /---ANSWERS_FILE---/);
   assert.deepEqual(JSON.parse(await readFile(path.join(board.directory, 'round.answers.json'), 'utf8')), answer(1));
 });
+
+test('reference labels and option descriptions keep their content in separate reading layers', async (t) => {
+  const board = await start(t, false, undefined, {
+    ...round(1),
+    facts: ['【边界】保留 <原文>', '普通事实'],
+    defaults: ['【默认】沿用现有约束'],
+    questions: [{
+      id: 'Q1', type: 'choice', title: 'Choose',
+      options: [{ key: 'A', text: 'A', desc: '说明 <代价>' }],
+    }],
+  });
+  const page = await fetch(board.url).then((response) => response.text());
+  assert.match(page, /<span class="ref-label">边界<\/span><span class="ref-copy">保留 &lt;原文&gt;<\/span>/);
+  assert.match(page, /<li><span class="ref-copy">普通事实<\/span><\/li>/);
+  assert.match(page, /<span class="ref-label">默认<\/span><span class="ref-copy">沿用现有约束<\/span>/);
+  assert.match(page, /<span class="desc">说明 &lt;代价&gt;<\/span>/);
+  assert.match(page, /<h2 id="facts-title">背景事实<\/h2><span class="ref-count">2 条<\/span>/);
+});
+
 
 test('one service accepts successive rounds and preserves their answers', { timeout: 15000 }, async (t) => {
   const board = await start(t, true);

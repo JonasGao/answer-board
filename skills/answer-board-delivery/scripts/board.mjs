@@ -37,6 +37,14 @@ const esc = (s) =>
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
   }[c]));
 
+// 左侧依据常写成「【主题】正文」。主题只承担扫描定位，正文仍完整保留；
+// 不带该前缀的条目按普通正文渲染，不改变 round JSON 的纯文本结构。
+function renderReferenceItem(value) {
+  const match = String(value).match(/^【([^】]+)】\s*([\s\S]*)$/);
+  if (!match) return `<li><span class="ref-copy">${esc(value)}</span></li>`;
+  return `<li><span class="ref-label">${esc(match[1])}</span><span class="ref-copy">${esc(match[2])}</span></li>`;
+}
+
 const GLOBAL_FIELD = '__answer_board_global';
 const answerField = (id) => `__answer_board_q_${id}`;
 const noteField = (id) => `__answer_board_note_${id}`;
@@ -91,6 +99,9 @@ const THEME_CSS = `
     --table-head-bg: #f1f3f6;
     --table-row-alt: #fafbfc;
     --table-scroll-thumb: #c4c9d0;
+    --reference-border: #d7dbe1;
+    --reference-accent: #68707b;
+    --description-text: #4f555e;
   }
   @media (prefers-color-scheme: dark) {
     :root {
@@ -117,6 +128,9 @@ const THEME_CSS = `
       --table-head-bg: #2e3033;
       --table-row-alt: #282a2c;
       --table-scroll-thumb: #4a4d51;
+      --reference-border: #34373c;
+      --reference-accent: #8f96a3;
+      --description-text: #c7cbd2;
     }
   }
   * { box-sizing: border-box; }
@@ -267,8 +281,8 @@ function renderPage(quiz) {
     typeof requestedWidth === 'number' && Number.isFinite(requestedWidth)
       ? Math.min(Math.max(Math.round(requestedWidth), 1000), 4000)
       : DEFAULT_PAGE_WIDTH;
-  const facts = (quiz.facts || []).map((f) => `<li>${esc(f)}</li>`).join('');
-  const defaults = (quiz.defaults || []).map((f) => `<li>${esc(f)}</li>`).join('');
+  const facts = (quiz.facts || []).map(renderReferenceItem).join('');
+  const defaults = (quiz.defaults || []).map(renderReferenceItem).join('');
   const questions = quiz.questions
     .map((q, questionIndex) => {
       const type = q.type || 'choice';
@@ -287,7 +301,10 @@ function renderPage(quiz) {
             (o) => `
         <label class="opt">
           <input type="${inputType}" name="${esc(fieldName)}" value="${esc(o.key)}" ${o.recommended ? 'checked' : ''}>
-          <span class="opt-text"><strong>${esc(o.key)}.</strong> ${esc(o.text)}${o.recommended ? ' <em class="rec">（推荐）</em>' : ''}${o.desc ? `<br><span class="desc">${esc(o.desc)}</span>` : ''}</span>
+          <span class="opt-text">
+            <span class="opt-heading"><strong>${esc(o.key)}.</strong> ${esc(o.text)}${o.recommended ? ' <em class="rec">（推荐）</em>' : ''}</span>
+            ${o.desc ? `<span class="desc">${esc(o.desc)}</span>` : ''}
+          </span>
         </label>`
           )
           .join('');
@@ -356,8 +373,8 @@ const displayPreferencesRequest = fetch(preferenceUrl, { signal: AbortSignal.tim
   html { scroll-behavior: smooth; }
   @media (min-width: 1024px) { html { scroll-snap-type: y proximity; } }
   .wrap {
-    display: grid; grid-template-columns: minmax(260px, .72fr) minmax(0, 1.55fr);
-    align-items: start; gap: clamp(32px, 4vw, 64px);
+    display: grid; grid-template-columns: minmax(0, 0.618fr) minmax(0, 1fr);
+    align-items: start; gap: 0;
     width: var(--page-width); max-width: 100%; margin: 0 auto;
     padding: 28px clamp(24px, 4vw, 56px) 0;
   }
@@ -383,15 +400,36 @@ const displayPreferencesRequest = fetch(preferenceUrl, { signal: AbortSignal.tim
   .toolbar button:hover { background: var(--card-bg); color: var(--accent-text); border-color: var(--accent); }
   .preference-status { flex-basis: 100%; margin: 0; text-align: center; color: var(--muted); font-size: 0.8125rem; }
   .reference {
+    grid-column: 1; grid-row: 1; z-index: 1;
     position: sticky; top: 24px; max-height: calc(100vh - 48px); max-height: calc(100dvh - 48px);
     padding-right: 8px; overflow-y: auto; scrollbar-width: thin;
+    border-right: 1px solid var(--card-border);
   }
   h1 { font-size: 1.5625rem; line-height: 1.35; margin: 0 0 8px; }
   .sub { color: var(--muted); font-size: 0.9375rem; margin: 0 0 20px; }
-  .ref-block { margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--card-border); }
-  .ref-block h2 { margin: 0 0 8px; font-size: 0.875rem; }
-  .ref-block ul { margin: 0; padding-left: 20px; }
-  .ref-block li { margin: 7px 0; font-size: 0.875rem; color: var(--muted); }
+  .reference-note {
+    display: flex; align-items: center; gap: 8px; margin: 18px 0 0;
+    color: var(--reference-accent); font-size: 0.75rem; font-weight: 650; letter-spacing: 0.06em;
+  }
+  .reference-note::before { content: ""; width: 18px; height: 2px; background: var(--reference-accent); }
+  .ref-block {
+    margin-top: 18px; padding: 12px 0 0; border: 0; border-top: 3px solid var(--reference-accent);
+    border-radius: 0; background: transparent;
+  }
+  .ref-block-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+  .ref-block h2 { margin: 0; font-size: 0.9375rem; line-height: 1.5; }
+  .ref-count { flex: none; color: var(--reference-accent); font-size: 0.6875rem; font-variant-numeric: tabular-nums; }
+  .ref-block ul { margin: 0; padding: 0; list-style: none; }
+  .ref-block li {
+    display: block; margin: 0; padding: 16px 0; color: var(--muted);
+    font-size: 0.9375rem; line-height: 1.8; overflow-wrap: break-word;
+  }
+  .ref-block li + li { border-top: 1px solid var(--reference-border); }
+  .ref-label {
+    display: block; margin: 0 0 5px; color: var(--reference-accent);
+    font-size: 0.875rem; font-weight: 700; line-height: 1.55;
+  }
+  .ref-copy { display: block; min-width: 0; }
   .question-index { display: flex; flex-direction: column; gap: 5px; margin-top: 24px; }
   .question-index a {
     display: flex; align-items: center; gap: 9px; padding: 6px 8px; border: 1px solid transparent;
@@ -404,7 +442,7 @@ const displayPreferencesRequest = fetch(preferenceUrl, { signal: AbortSignal.tim
     border: 1px solid var(--card-border); border-radius: 6px; font-size: 0.75rem; font-variant-numeric: tabular-nums;
   }
   .question-index a[aria-current="step"] .index-number { border-color: var(--accent); }
-  .flow { min-width: 0; padding-left: clamp(24px, 3vw, 44px); border-left: 1px solid var(--card-border); }
+  .flow { grid-column: 2; grid-row: 1; z-index: 1; position: relative; min-width: 0; padding-left: clamp(24px, 3vw, 44px); }
   .flow-progress {
     position: sticky; top: 0; z-index: 3; display: flex; align-items: center; gap: 12px;
     min-height: var(--progress-height); padding: 10px 0; background: var(--bg);
@@ -429,16 +467,27 @@ const displayPreferencesRequest = fetch(preferenceUrl, { signal: AbortSignal.tim
   .refs-title { margin: 0 0 2px; font-size: 0.75rem; font-weight: 600; color: var(--muted); }
   .refs ul { margin: 0; padding-left: 18px; }
   .refs li { margin: 4px 0; font-size: 0.875rem; color: var(--muted); overflow-wrap: break-word; }
-  .opts { display: flex; flex-direction: column; gap: 8px; }
-  .opt { display: flex; gap: 10px; align-items: flex-start; border: 1px solid var(--opt-border); border-radius: 8px;
-         padding: 10px 12px; cursor: pointer; font-size: 1rem; background: var(--card-bg); }
+  .opts { display: flex; flex-direction: column; gap: 10px; }
+  .opt { display: flex; gap: 10px; align-items: flex-start; border: 1px solid var(--opt-border); border-radius: 10px;
+         padding: 12px 14px; cursor: pointer; font-size: 1rem; background: var(--card-bg); }
   .opt:hover { border-color: var(--opt-hover); }
   .opt:has(input:checked) { border-color: var(--accent); background: var(--accent-bg); }
-  .opt input { margin-top: 4px; }
+  .opt input { flex: none; margin-top: 5px; }
+  .opt-text { flex: 1; min-width: 0; }
+  .opt-heading { display: block; font-weight: 600; line-height: 1.6; }
   .rec { color: var(--accent-text); font-style: normal; font-size: 0.75rem; }
+  .opt-heading .rec {
+    display: inline-block; margin-left: 4px; padding: 0 6px; border: 1px solid var(--accent);
+    border-radius: 999px; font-weight: 600; line-height: 1.6; vertical-align: 1px;
+  }
   .opt-tag { color: var(--muted); font-style: normal; font-size: 0.75rem; }
   .prefill { margin: 0 0 6px; }
-  .desc { color: var(--muted); font-size: 0.8125rem; }
+  .desc {
+    display: block; margin-top: 7px; padding-top: 8px; border-top: 1px solid var(--card-border);
+    color: var(--description-text); font-size: 0.9375rem; font-weight: 400; line-height: 1.75;
+    overflow-wrap: break-word;
+  }
+  .opt:has(input:checked) .desc { color: var(--text); border-top-color: var(--accent); }
   .clear-choices {
     align-self: flex-start; margin-top: 8px; padding: 5px 10px; border: 1px solid var(--input-border); border-radius: 8px;
     background: var(--card-bg); color: var(--muted); box-shadow: none; font-size: 0.8125rem; font-weight: 500;
@@ -462,7 +511,7 @@ const displayPreferencesRequest = fetch(preferenceUrl, { signal: AbortSignal.tim
   @media (max-width: 1023px) {
     html { scroll-snap-type: none; }
     .wrap { display: block; width: 100%; padding: 24px 20px 0; }
-    .reference { position: static; max-height: none; padding: 0 0 24px; overflow: visible; border-bottom: 1px solid var(--card-border); }
+    .reference { position: static; max-height: none; padding: 0 0 24px; overflow: visible; border-right: 0; border-bottom: 1px solid var(--card-border); }
     .question-index { display: none; }
     .flow { padding: 0; border-left: 0; }
     .q {
@@ -556,8 +605,9 @@ const displayPreferencesRequest = fetch(preferenceUrl, { signal: AbortSignal.tim
   <aside class="reference">
     <h1>${esc(quiz.title)}</h1>
     <div class="sub">${esc(quiz.subtitle || '')} 推荐项已预选；滚动或用 ↑ / ↓ 切换问题，最后填写总备注并提交。</div>
-    ${facts ? `<section class="ref-block"><h2>背景事实</h2><ul>${facts}</ul></section>` : ''}
-    ${defaults ? `<section class="ref-block"><h2>已按项目惯例默认</h2><ul>${defaults}</ul></section>` : ''}
+    ${facts || defaults ? '<p class="reference-note">作答前，请先读完这些依据</p>' : ''}
+    ${facts ? `<section class="ref-block" aria-labelledby="facts-title"><div class="ref-block-heading"><h2 id="facts-title">背景事实</h2><span class="ref-count">${quiz.facts.length} 条</span></div><ul>${facts}</ul></section>` : ''}
+    ${defaults ? `<section class="ref-block" aria-labelledby="defaults-title"><div class="ref-block-heading"><h2 id="defaults-title">已按项目惯例默认</h2><span class="ref-count">${quiz.defaults.length} 条</span></div><ul>${defaults}</ul></section>` : ''}
     <nav class="question-index" aria-label="问题索引">${questionLinks}</nav>
   </aside>
   <main class="flow">
