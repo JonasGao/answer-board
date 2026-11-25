@@ -152,3 +152,95 @@ test('display controls survive reload without painting the round width first', {
     await browser('network', 'unroute', '**/preferences?*');
   });
 });
+
+test('typing in a long question keeps its note in view', {
+  skip: !process.env.ANSWER_BOARD_BROWSER_TESTS, timeout: 60000,
+}, async (t) => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'answer-board-focus-'));
+  const session = `answer-board-focus-${process.pid}`;
+  const browser = async (...args) => {
+    const { stdout } = await execute('agent-browser', ['--session', session, '--json', ...args]);
+    const result = JSON.parse(stdout);
+    assert.ok(result.success, result.error);
+    return result.data;
+  };
+  const evaluate = async (code) => (await browser('eval', code)).result;
+  const questions = path.join(directory, 'round.json');
+  await writeFile(questions, JSON.stringify({
+    round: 1, title: 'Focus scroll regression', width: 1200,
+    questions: [{
+      id: 'Q1', type: 'choice', title: 'A long question',
+      body: `Paragraph 1: ${'Long question context. '.repeat(4)}`,
+      options: ['A', 'B', 'C', 'D'].map((key) => ({
+        key, text: `Option ${key}: ${'A detailed answer. '.repeat(2)}`,
+        desc: 'Supporting implementation details and trade-offs. '.repeat(2),
+      })),
+    }],
+  }));
+  const board = spawn(process.execPath, [
+    'skills/answer-board-delivery/scripts/ask.mjs', '--questions', questions,
+  ], { env: { ...process.env, XDG_CONFIG_HOME: path.join(directory, 'config') }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const closed = once(board, 'close');
+  let output = '';
+  board.stdout.on('data', (chunk) => { output += chunk; });
+  board.stderr.on('data', (chunk) => { output += chunk; });
+  t.after(async () => {
+    await browser('close').catch(() => {});
+    if (board.exitCode === null) board.kill('SIGTERM');
+    await closed;
+    await rm(directory, { recursive: true, force: true });
+  });
+  const deadline = Date.now() + 5000;
+  while (!output.includes('LISTENING')) {
+    assert.ok(Date.now() < deadline, output || 'Board did not start');
+    await delay(20);
+  }
+  const url = output.match(/LISTENING (http:\/\/127\.0\.0\.1:\d+)/)[1];
+  await browser('--args', '--no-sandbox', 'open', 'about:blank');
+  await browser('set', 'viewport', '1064', '900');
+  await browser('network', 'route', '**/cdn.jsdelivr.net/**', '--abort');
+  await browser('open', url);
+  await browser('wait', 'textarea[name="__answer_board_note_Q1"]');
+  await evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
+
+  const selector = 'textarea[name="__answer_board_note_Q1"]';
+  const initialNote = await evaluate(`{
+    const rect = document.querySelector('${selector}').getBoundingClientRect();
+    ({ top: rect.top, bottom: rect.bottom });
+  }`);
+  assert.ok(initialNote.top < 900 && initialNote.bottom > 880,
+    `the note must start at the bottom edge of the viewport: ${JSON.stringify(initialNote)}`);
+  await evaluate(`{
+    window.focusScrollSamples = [];
+    window.recordFocusScroll = () => {
+      const note = document.querySelector('${selector}');
+      const rect = note.getBoundingClientRect();
+      window.focusScrollSamples.push({
+        time: performance.now(), y: scrollY, top: rect.top, bottom: rect.bottom,
+        focused: document.activeElement === note, length: note.value.length,
+      });
+      if (window.focusScrollSamples.length < 1000) requestAnimationFrame(window.recordFocusScroll);
+    };
+    requestAnimationFrame(window.recordFocusScroll);
+  }`);
+  await browser('click', selector);
+  for (let index = 0; index < 2; index++) {
+    await browser('type', selector, '这是一段用于验证补充说明自动增高和焦点滚动行为的长文本，持续输入时输入框必须保持可见，页面不能反向回拉，也不能在输入结束后被视口裁切。'.repeat(2));
+    await delay(250);
+  }
+  await delay(750);
+  const samples = await evaluate(`{
+    window.recordFocusScroll = () => {};
+    window.focusScrollSamples;
+  }`);
+  const typedSamples = samples.filter((sample) => sample.focused && sample.length > 0);
+  const finalSample = typedSamples.at(-1);
+  const pullbacks = typedSamples.filter((sample, index) => index > 0 && sample.y < typedSamples[index - 1].y - 1);
+  assert.equal(pullbacks.length, 0,
+    `scroll snapping pulled back while the note was focused: ${JSON.stringify(pullbacks)}`);
+  assert.ok(finalSample.top >= -1 && finalSample.bottom <= 901,
+    `the focused note was clipped after typing: ${JSON.stringify({
+      finalSample,
+      trace: typedSamples.filter((_, index) => index % 5 === 0),
+    })}`);
+});

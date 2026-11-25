@@ -371,7 +371,10 @@ const displayPreferencesRequest = fetch(preferenceUrl, { signal: AbortSignal.tim
   ${THEME_CSS}
   :root { --page-width: ${INITIAL_PAGE_WIDTH}px; --progress-height: 58px; }
   html { scroll-behavior: smooth; }
-  @media (min-width: 1024px) { html { scroll-snap-type: y proximity; } }
+  @media (min-width: 1024px) {
+    html { scroll-snap-type: y proximity; }
+    html:has(.note:focus) { scroll-snap-type: none; }
+  }
   .wrap {
     display: grid; grid-template-columns: minmax(0, 0.618fr) minmax(0, 1fr);
     align-items: start; gap: 0;
@@ -774,6 +777,8 @@ function autoGrowNote(el) {
   const cs = getComputedStyle(el);
   const border = (parseFloat(cs.borderTopWidth) || 0) + (parseFloat(cs.borderBottomWidth) || 0);
   el.style.height = (el.scrollHeight + border) + 'px';
+  // 输入期间 CSS 暂停滚动吸附；这里即时跟随增高的说明框，避免焦点滚动与吸附互相争抢。
+  if (document.activeElement === el) el.scrollIntoView({ block: 'nearest', behavior: 'instant' });
 }
 function autoGrowNotes() {
   document.querySelectorAll('.note').forEach(autoGrowNote);
