@@ -85,6 +85,15 @@ test('reference labels and option descriptions keep their content in separate re
   assert.match(page, /<h2 id="facts-title">背景事实<\/h2><span class="ref-count">2 条<\/span>/);
 });
 
+test('narrow layouts let question panels follow their content height', async (t) => {
+  const board = await start(t, false);
+  const page = await fetch(board.url).then((response) => response.text());
+  const narrowLayout = page.match(/@media \(max-width: 1023px\) \{([\s\S]*?)\n  \}/)?.[1];
+  assert.ok(narrowLayout, 'the narrow-screen layout should be present');
+  assert.match(narrowLayout, /\.q\s*\{\s*min-height:\s*0;/);
+  assert.doesNotMatch(narrowLayout, /100svh|100vh/);
+});
+
 
 test('one service accepts successive rounds and preserves their answers', { timeout: 15000 }, async (t) => {
   const board = await start(t, true);

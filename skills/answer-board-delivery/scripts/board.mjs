@@ -518,7 +518,7 @@ const displayPreferencesRequest = fetch(preferenceUrl, { signal: AbortSignal.tim
     .question-index { display: none; }
     .flow { padding: 0; border-left: 0; }
     .q {
-      min-height: calc(100vh - var(--progress-height)); min-height: calc(100svh - var(--progress-height));
+      min-height: 0;
       scroll-snap-align: none;
     }
   }
